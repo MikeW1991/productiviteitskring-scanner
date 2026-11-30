@@ -135,7 +135,7 @@ footer {
 <div class="counter" id="teller">0</div>
 
 <p style="text-align:center">
-Unieke toegangsbewijzen gescand
+Aanwezige deelnemers
 </p>
 
 </div>
@@ -179,12 +179,9 @@ persoonlijke QR-code.
 <strong>Testomgeving</strong>
 
 <p class="small">
-
-Deze scanner test uitsluitend de
-cameratoegang en QR-codeherkenning.
-De aanwezigheid wordt nog niet
-opgeslagen in Productiviteitskring Connect.
-
+Deze scanner registreert de aanwezigheid
+rechtstreeks in Productiviteitskring Connect.
+Gebruik uitsluitend een geldige scannersessie.
 </p>
 
 </div>
@@ -198,7 +195,11 @@ Productiviteitskring Connect
 </footer>
 
 <script>
+const GATEWAY_URL = '{"succes":true,"bericht":"Productiviteitskring Scanner Gateway actief."}';
 
+const SLEUTEL = new URLSearchParams(
+  window.location.hash.substring(1)
+).get('sleutel') || '';
 let scanner = null;
 let bezig = false;
 
@@ -290,69 +291,102 @@ async function startCamera() {
 
 }
 
-function verwerkScan(tekst) {
+async function verwerkScan(tekst) {
 
   if (bezig) return;
 
   bezig = true;
 
-  if (!tekst.startsWith('PKCONNECT:')) {
+  try {
 
-    melding(
-      'Geen geldig Productiviteitskring-formaat.',
-      '#fbdada'
-    );
+    if (!tekst.startsWith('PKCONNECT:')) {
 
-  } else {
+      melding(
+        'Geen geldig toegangsbewijs.',
+        '#fbdada'
+      );
+
+      return;
+
+    }
 
     const ticket = tekst.substring(
       'PKCONNECT:'.length
     );
 
-    const geldigFormaat =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ticket);
+    melding(
+      'Toegangsbewijs controleren...',
+      '#edf1f5'
+    );
 
-    if (!geldigFormaat) {
+    const data = await gatewayVerzoek(
+      'scan',
+      ticket
+    );
+
+    if (!data.succes) {
 
       melding(
-        'Ongeldig ticketformaat.',
+        data.bericht,
         '#fbdada'
       );
 
-    } else if (gescandeTickets.has(ticket)) {
+      return;
+
+    }
+
+    document.getElementById('teller')
+      .textContent =
+        data.aanwezig + ' / ' + data.aangemeld;
+
+    if (data.dubbel) {
 
       melding(
-        '⚠ Dit toegangsbewijs is al gescand.',
+
+        '⚠ AL INGECHECKT | ' +
+        data.naam + ' | ' + data.bedrijf,
+
         '#fff3d0'
+
       );
 
     } else {
 
-      gescandeTickets.add(ticket);
-
-      document.getElementById(
-        'teller'
-      ).textContent = gescandeTickets.size;
-
       melding(
-        '✓ QR-code succesvol herkend!',
+
+        '✓ INGECHECKT | ' +
+        data.naam + ' | ' + data.bedrijf,
+
         '#dff3e4'
+
       );
 
       if (navigator.vibrate) {
+
         navigator.vibrate(150);
+
       }
 
     }
 
+  } catch(error) {
+
+    melding(
+      'Registratiefout: ' + error.message,
+      '#fbdada'
+    );
+
+  } finally {
+
+    setTimeout(function() {
+
+      bezig = false;
+
+    }, 2000);
+
   }
 
-  setTimeout(function() {
-    bezig = false;
-  }, 2000);
-
 }
-
 async function stopCamera() {
 
   if (!scanner) return;
@@ -387,7 +421,89 @@ async function stopCamera() {
   }
 
 }
+async function gatewayVerzoek(actie, ticketID = '') {
 
+  if (!SLEUTEL) {
+
+    throw new Error(
+      'Geen scannersessie. Open de scanner via het organisatiedashboard.'
+    );
+
+  }
+
+  const response = await fetch(GATEWAY_URL, {
+
+    method: 'POST',
+
+    headers: {
+      'Content-Type': 'text/plain;charset=UTF-8'
+    },
+
+    credentials: 'omit',
+
+    redirect: 'follow',
+
+    body: JSON.stringify({
+
+      actie: actie,
+      sleutel: SLEUTEL,
+      ticketID: ticketID
+
+    })
+
+  });
+
+  if (!response.ok) {
+    throw new Error('Server niet bereikbaar.');
+  }
+
+  return await response.json();
+
+}
+
+
+async function laadScannerStatus() {
+
+  try {
+
+    const data = await gatewayVerzoek('status');
+
+    if (!data.succes) {
+
+      throw new Error(data.bericht);
+
+    }
+
+    document.getElementById('teller')
+      .textContent =
+        data.aanwezig + ' / ' + data.aangemeld;
+
+    melding(
+      'Verbonden met: ' + data.bijeenkomst,
+      '#e4f5e8'
+    );
+
+    document.getElementById('startKnop')
+      .disabled = false;
+
+  } catch(error) {
+
+    melding(
+      'Verbindingsfout: ' + error.message,
+      '#fbdada'
+    );
+
+    document.getElementById('startKnop')
+      .disabled = true;
+
+  }
+
+}
+
+document.getElementById('startKnop')
+  .disabled = true;
+
+laadScannerStatus();
 </script>
 
 </body>
