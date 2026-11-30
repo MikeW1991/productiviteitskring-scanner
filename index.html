@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="nl">
+
+<head>
+
+<meta charset="UTF-8">
+<meta name="viewport"
+content="width=device-width, initial-scale=1">
+
+<title>Productiviteitskring Scanner</title>
+
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+<style>
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #f3f5f8;
+  font-family: Arial, sans-serif;
+  color: #243247;
+}
+
+header {
+  background: #00366B;
+  color: white;
+  padding: 24px 20px;
+  border-bottom: 5px solid #FFC000;
+}
+
+h1 {
+  font-size: 23px;
+  margin: 0 0 8px;
+}
+
+header p {
+  margin: 0;
+  font-size: 14px;
+}
+
+main {
+  max-width: 600px;
+  margin: auto;
+  padding: 16px;
+}
+
+.card {
+  background: white;
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 16px;
+  box-shadow: 0 3px 12px rgba(0,0,0,.07);
+}
+
+h2 {
+  margin-top: 0;
+  color: #00366B;
+}
+
+button {
+  width: 100%;
+  padding: 17px;
+  margin: 5px 0;
+  background: #00366B;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: .5;
+}
+
+#reader {
+  width: 100%;
+  overflow: hidden;
+  border-radius: 10px;
+  margin-top: 15px;
+}
+
+#resultaat {
+  padding: 20px;
+  border-radius: 10px;
+  text-align: center;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  background: #edf1f5;
+}
+
+.counter {
+  font-size: 44px;
+  font-weight: bold;
+  color: #00366B;
+  text-align: center;
+}
+
+.small {
+  font-size: 13px;
+  color: #64748b;
+  line-height: 1.5;
+}
+
+footer {
+  padding: 20px;
+  text-align: center;
+  color: #64748b;
+  font-size: 12px;
+}
+
+</style>
+</head>
+
+<body>
+
+<header>
+
+<h1>Productiviteitskring Connect</h1>
+
+<p>Koninklijke Metaalunie | QR-scanner</p>
+
+</header>
+
+<main>
+
+<div class="card">
+
+<h2>Aanwezigheidsregistratie</h2>
+
+<div class="counter" id="teller">0</div>
+
+<p style="text-align:center">
+Unieke toegangsbewijzen gescand
+</p>
+
+</div>
+
+<div class="card">
+
+<h2>QR-code scannen</h2>
+
+<button id="startKnop" onclick="startCamera()">
+
+Start QR-scanner
+
+</button>
+
+<button id="stopKnop"
+onclick="stopCamera()"
+style="background:#64748b"
+disabled>
+
+Stop camera
+
+</button>
+
+<div id="reader"></div>
+
+</div>
+
+<div class="card">
+
+<div id="resultaat">
+
+Start de camera en richt deze op een
+persoonlijke QR-code.
+
+</div>
+
+</div>
+
+<div class="card">
+
+<strong>Testomgeving</strong>
+
+<p class="small">
+
+Deze scanner test uitsluitend de
+cameratoegang en QR-codeherkenning.
+De aanwezigheid wordt nog niet
+opgeslagen in Productiviteitskring Connect.
+
+</p>
+
+</div>
+
+</main>
+
+<footer>
+
+Productiviteitskring Connect
+
+</footer>
+
+<script>
+
+let scanner = null;
+let bezig = false;
+
+const gescandeTickets = new Set();
+
+function melding(tekst, kleur) {
+
+  const vlak = document.getElementById(
+    'resultaat'
+  );
+
+  vlak.textContent = tekst;
+  vlak.style.background = kleur;
+
+}
+
+async function startCamera() {
+
+  if (scanner) return;
+
+  if (typeof Html5Qrcode === 'undefined') {
+
+    melding(
+      'Scannerbibliotheek kon niet worden geladen.',
+      '#fbdada'
+    );
+
+    return;
+
+  }
+
+  document.getElementById(
+    'startKnop'
+  ).disabled = true;
+
+  try {
+
+    scanner = new Html5Qrcode('reader');
+
+    await scanner.start(
+
+      { facingMode: 'environment' },
+
+      {
+        fps: 10,
+        qrbox: function(w, h) {
+
+          const maat = Math.floor(
+            Math.min(w, h) * 0.75
+          );
+
+          return {
+            width: maat,
+            height: maat
+          };
+
+        }
+      },
+
+      verwerkScan,
+
+      function() {}
+
+    );
+
+    document.getElementById(
+      'stopKnop'
+    ).disabled = false;
+
+    melding(
+      'Camera actief. Klaar om te scannen.',
+      '#e4f5e8'
+    );
+
+  } catch(error) {
+
+    scanner = null;
+
+    document.getElementById(
+      'startKnop'
+    ).disabled = false;
+
+    melding(
+      'Camerafout: ' + String(error),
+      '#fbdada'
+    );
+
+  }
+
+}
+
+function verwerkScan(tekst) {
+
+  if (bezig) return;
+
+  bezig = true;
+
+  if (!tekst.startsWith('PKCONNECT:')) {
+
+    melding(
+      'Geen geldig Productiviteitskring-formaat.',
+      '#fbdada'
+    );
+
+  } else {
+
+    const ticket = tekst.substring(
+      'PKCONNECT:'.length
+    );
+
+    const geldigFormaat =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ticket);
+
+    if (!geldigFormaat) {
+
+      melding(
+        'Ongeldig ticketformaat.',
+        '#fbdada'
+      );
+
+    } else if (gescandeTickets.has(ticket)) {
+
+      melding(
+        '⚠ Dit toegangsbewijs is al gescand.',
+        '#fff3d0'
+      );
+
+    } else {
+
+      gescandeTickets.add(ticket);
+
+      document.getElementById(
+        'teller'
+      ).textContent = gescandeTickets.size;
+
+      melding(
+        '✓ QR-code succesvol herkend!',
+        '#dff3e4'
+      );
+
+      if (navigator.vibrate) {
+        navigator.vibrate(150);
+      }
+
+    }
+
+  }
+
+  setTimeout(function() {
+    bezig = false;
+  }, 2000);
+
+}
+
+async function stopCamera() {
+
+  if (!scanner) return;
+
+  try {
+
+    await scanner.stop();
+    scanner.clear();
+
+    scanner = null;
+
+    document.getElementById(
+      'startKnop'
+    ).disabled = false;
+
+    document.getElementById(
+      'stopKnop'
+    ).disabled = true;
+
+    melding(
+      'Camera gestopt.',
+      '#edf1f5'
+    );
+
+  } catch(error) {
+
+    melding(
+      String(error),
+      '#fbdada'
+    );
+
+  }
+
+}
+
+</script>
+
+</body>
+</html>
